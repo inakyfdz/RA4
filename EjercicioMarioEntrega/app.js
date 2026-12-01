@@ -29,13 +29,11 @@
  */
 function crearMatrizTablero(dimension = 8, piezaDefecto = null) {
     // TODO: Implementar usando Array.from()
-    if({number}[dimension] >0 && Number.isInteger(dimension)) {
-       return Array.from({length: dimension}, () => Array.from({length: dimension},()=> piezaDefecto))
-    }else{
-        throw TypeError;
+    if(dimension <= 0 && !Number.isInteger(dimension)) {
+        throw new TypeError ("las dimensiones deben ser positivas");
     }
+    return Array.from({length: dimension}, () => Array.from({length: dimension},()=> piezaDefecto))
 
-        return [];
 }
 
 /**
@@ -89,7 +87,36 @@ console.log(nuevoTab[0][0]); // 'T
  */
 function analizarRendimientoJugadores(partidasArray, eloMinimo = 2000) {
     // TODO: Encadenamiento funcional filter().map().reduce().sort()
-    return [];
+    if(!Array.isArray(partidasArray)) {
+        throw new TypeError("Debe ser un array")
+    }
+
+    const media = n => Math.round(n*100) /100;
+    const acumulado = partidasArray.filter(p =>
+    p !== null && typeof p === "object" && p.elo >= eloMinimo &&
+        p.finalizada === true && p.precisiones.length > 0
+    ).map(p => ({jugador : String(p.jugador).replace(/\s+/g, "").toUpperCase(),
+        elo : p.elo,
+        precision: media(
+            p.precisiones.reduce((suma,  x) => suma + x, 0)/ p.precisiones.length
+        )
+    })).reduce((a, b) => {
+        const antes = a[b.jugador];
+        const nuevo = antes === undefined ? { jugador: b.jugador, elo: b.elo, suma: b.precision, partidas: 1 } :
+            {...antes,
+                elo: Math.max(antes.elo, b.elo),
+                suma: antes.suma + b.precision,
+                partidas: antes.partidas +1
+            };
+        return {...a, [b.jugador]: nuevo};
+    }, {})
+
+    return Object.values(acumulado) .map(j => ({
+        jugador: j.jugador,
+        elo: j.elo,
+        precisionMedia: media(j.suma / j.partidas),
+        partidasEvaluadas: j.partidas
+    })).sort((a, b) => b.precisionMedia - a.precisionMedia || b.elo - a.elo);
 }
 
 /**
@@ -106,11 +133,40 @@ function analizarRendimientoJugadores(partidasArray, eloMinimo = 2000) {
  */
 function crearRelojAjedrez(tiempoInicialSegundos, incrementoSegundos = 0) {
     // TODO: Variables de closure y retorno de interfaz
+    if(!Number.isInteger(tiempoInicialSegundos) || tiempoInicialSegundos<0 || !Number.isInteger(incrementoSegundos) || incrementoSegundos <0)
+    {
+        throw new TypeError("Deben ser numeros pasitivos");
+    }
+    let tiempoRestante = tiempoInicialSegundos;
+    let contadorJugadas = 0;
+    let activo = false;
+
     return {
-        iniciar() { return false; },
-        detener() { return false; },
-        marcarJugada(segundosConsumidos) { return 0; },
-        obtenerEstado() { return null; }
+        iniciar() { if(activo || tiempoRestante === 0) {return false} activo = true; return true },
+        detener() { if(!activo){return false}  activo = false; return true; },
+        marcarJugada(segundosConsumidos) {
+            if (!Number.isFinite(segundosConsumidos) || segundosConsumidos < 0) {
+            throw new TypeError("Los segundos consumidos deben ser un número no negativo.");
+            }
+            if (!activo) {
+                throw new Error("El reloj no está activo.");
+            }
+            if (segundosConsumidos >= tiempoRestante) {
+                // Caída de bandera: sin incremento, el reloj se detiene
+                tiempoRestante = 0;
+                activo = false;
+                return tiempoRestante;
+            }
+            tiempoRestante = tiempoRestante - segundosConsumidos + incrementoSegundos;
+            contadorJugadas += 1;
+            return tiempoRestante;
+            },
+        obtenerEstado() { return {
+            "tiempoRestante" : tiempoRestante,
+            "jugadasContadas" : contadorJugadas,
+            "caidaBandera" : tiempoRestante === 0,
+            "activo": activo,
+        }; }
     };
 }
 
@@ -119,13 +175,42 @@ function crearRelojAjedrez(tiempoInicialSegundos, incrementoSegundos = 0) {
  */
 class PiezaAjedrez {
     // TODO: Declarar campos privados #id, #color, #posicion
+    #id;
+    #color;
+    #posicion;
     constructor(id, color, posicion) {
         // TODO: Prohibir instanciación directa de PiezaAjedrez (clase abstracta)
+        if(new.target === PiezaAjedrez) {
+            throw new TypeError("Pieza de ajedrez es abstracta")
+        }
+        this.#id = id;
+        this.#color = color;
+        this.#posicion = posicion;
     }
 
-    // TODO: Getters para id, color y posicion
-    // TODO: Setter validado para posicion { fila, columna } que congele el objeto
 
+    // TODO: Getters para id, color y posicion
+    get id() {
+        return this.#id;
+    }
+    get color() {
+        return this.#color;
+    }
+    get posicion() {
+        return this.#posicion;
+    }
+    // TODO: Setter validado para posicion { fila, columna } que congele el objeto
+    set posicion(nuevaPosicion) {
+        if(nuevaPosicion == null || typeof nuevaPosicion !== "object") {
+            throw new TypeError("nuevaPosicion debe ser un objeto con {fila, columna}")
+        }
+        const {fila, columna} = nuevaPosicion;
+        const validar = n => Number.isInteger(n) && n>= 0 && n<= 7;
+        if(!validar(fila) || !validar(columna)) {
+            throw new RangeError("Cordenadas no rapida pon uno entre 0-7")
+        }
+        this.#posicion = Object.freeze({fila, columna})
+    }
     calcularCasillasAlcanzables() {
         throw new Error("Método abstracto.");
     }
@@ -138,7 +223,15 @@ class Torre extends PiezaAjedrez {
 
     calcularCasillasAlcanzables(dimension = 8) {
         // TODO: Retornar casillas en la misma fila y columna
-        return [];
+        const {fila, columna} = this.posicion;
+        const indice = Array.from({length: dimension}, (_, i) => i);
+        const  mismaFila = indice
+            .filter(c => c !== columna)
+            .map(c => ({ fila, columna: c}));
+        const mismaColumna = indice
+            .filter(f => f !== fila)
+            .map(f => ({ fila: f, columna}));
+        return [...mismaFila, ...mismaColumna];
     }
 }
 
@@ -149,7 +242,13 @@ class Caballo extends PiezaAjedrez {
 
     calcularCasillasAlcanzables() {
         // TODO: Retornar los 8 saltos posibles en L que no desborden el tablero
-        return [];
+        const {fila, columna} = this.posicion;
+        const saltos = [
+            [-2, -1], [-2, 1], [-1, -2], [-1, 2],
+            [1, -2], [1, 2], [2, -1], [2, 1]
+        ];
+        return saltos.map(([sf, sc]) => ({'fila' : fila + sf, 'columna' : columna + sc}))
+            .filter(c => c.fila >= 0 && c.fila <= 7 && c.columna >= 0 && c.columna <= 7);
     }
 }
 
@@ -162,33 +261,60 @@ class Caballo extends PiezaAjedrez {
  */
 class GestorTorneoFIDE {
     // TODO: Campos privados #instancia, #jugadoresMap, #emparejamientosSet
+    static #instancia = null
+    #jugadoresMap = new Map()
+    #emparejamientosSet = new Set()
     constructor() {
         // TODO: Lógica Singleton
+        if(GestorTorneoFIDE.#instancia !== null) {
+            throw new Error("Error hay instancia")
+        }
+        GestorTorneoFIDE.#instancia = this;
     }
 
     static getInstancia() {
-        // TODO: Acceso a la instancia única
-        return null;
+        if(GestorTorneoFIDE.#instancia === null) {
+            new GestorTorneoFIDE();
+        }
+        return GestorTorneoFIDE.#instancia;
     }
 
     registrarJugador(fideId, datosObj) {
         // TODO: Guardar en el Map
-        return 0;
+        if(typeof fideId !== "string" || fideId.length === 0) {
+            throw new TypeError("Error en los datos del ID")
+        }
+        if(typeof datosObj !== "object" || datosObj === null){
+            throw new TypeError("Error en los datos del datosObj")
+        }
+        this.#jugadoresMap.set(fideId, Object.freeze({...datosObj}));
+        return this.#jugadoresMap.size;
     }
 
     obtenerJugador(fideId) {
         // TODO: Consultar en el Map
-        return null;
+        return this.#jugadoresMap.get(fideId) ?? null;
     }
 
     registrarEmparejamiento(fideId1, fideId2) {
         // TODO: Validar existencia de ambos y almacenar clave normalizada única en el Set
-        return false;
+        if (!this.#jugadoresMap.has(fideId1) || !this.#jugadoresMap.has(fideId2)) {
+            throw new Error("Ambos jugadores deben estar registrados.");
+        }
+        if (fideId1 === fideId2) {
+            throw new Error("Un jugador no puede emparejarse consigo mismo.");
+        }
+        const clave = [fideId1, fideId2].sort().join("::");
+        if (this.#emparejamientosSet.has(clave)) {
+            return false;
+        }
+        this.#emparejamientosSet.add(clave);
+        return true;
     }
 
     totalEmparejamientosUnicos() {
         // TODO: Devolver tamaño del Set
-        return 0;
+        return this.#emparejamientosSet.size;
     }
 }
 
@@ -197,6 +323,42 @@ class GestorTorneoFIDE {
 // Descomente y ejecute para comprobar el progreso de sus funciones
 // ============================================================================
 console.log("=== EJECUTANDO PRUEBAS DE TAREA ENTREGABLE ===");
-// const t1 = crearMatrizTablero(8, null);
-// console.assert(t1.length === 8 && t1[0].length === 8, "Error en crearMatrizTablero");
+// Ej. 1
+const t1 = crearMatrizTablero(8, null);
+console.assert(t1.length === 8 && t1[0].length === 8, "Error en crearMatrizTablero");
+console.assert(t1[0] !== t1[1], "Las filas comparten referencia");
+//Ej. 2
+const partidas = [
+    { jugador: "Carlsen", elo: 2882, finalizada: true, precisiones: [95, 96] },
+    { jugador: " carlsen ", elo: 2882, finalizada: true, precisiones: [95, 96] },
+    { jugador: "Nakamura", elo: 2800, finalizada: true, precisiones: [90, 92] },
+    { jugador: "Novato", elo: 1500, finalizada: true, precisiones: [99] },
+    { jugador: "Abandono", elo: 2900, finalizada: false, precisiones: [99] },
+    { jugador: "Vacio", elo: 2900, finalizada: true, precisiones: [] }
+];
+const ranking = analizarRendimientoJugadores(partidas, 2000);
+console.assert(ranking.length === 2, "Filtrado incorrecto");
+console.assert(ranking[1].jugador === "NAKAMURA", "Orden incorrecto");
+//Ej. 3
+const reloj = crearRelojAjedrez(300, 5);
+console.assert(reloj.tiempoRestante === undefined, "Estado expuesto");
+reloj.iniciar();
+console.assert(reloj.marcarJugada(10) === 295, "Cálculo de tiempo incorrecto");
+const estado = reloj.obtenerEstado();
+console.assert(estado.tiempoRestante === 295 && estado.jugadasContadas === 1 &&
+    estado.caidaBandera === false && estado.activo === true, "Estado incorrecto");
+//Ej. 4
+console.assert((() => { try { new PiezaAjedrez("X", "B", { fila: 0, columna: 0 }); } catch (e) { return true; } return false; })(), "Clase abstracta instanciable");
+const torre = new Torre("T1", "BLANCAS", { fila: 4, columna: 4 });
+const caballo = new Caballo("C1", "NEGRAS", { fila: 4, columna: 4 });
+console.assert(torre.calcularCasillasAlcanzables().length === 14, "Torre incorrecta");
+console.assert(caballo.calcularCasillasAlcanzables().length === 8, "Caballo incorrecto");
+//Ej. 5
+const g1 = GestorTorneoFIDE.getInstancia();
+const g2 = GestorTorneoFIDE.getInstancia();
+console.assert(g1 === g2, "No es Singleton");
+g1.registrarJugador("F1", { nombre: "Carlsen" });
+g1.registrarJugador("F2", { nombre: "Nakamura" });
+console.assert(g1.registrarEmparejamiento("F1", "F2") === true, "Emparejamiento nuevo");
+console.assert(g1.registrarEmparejamiento("F2", "F1") === false, "Duplicado invertido no detectado");
 console.log("=== FIN DE PRUEBAS ===");
